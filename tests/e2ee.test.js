@@ -150,9 +150,9 @@ describe('encrypted messages', () => {
     const sent = (await sendEncrypted(aliceLaptop, chat.id, fresh).expect(201)).body.message;
     assert.equal((await read(sent, bobTablet)).t, 'hello tablet');
 
-    // Alice's chat with Bob says Bob's security code changed.
+    // A new device no longer posts "security code changed" into chats.
     const [[note]] = await pool.query("SELECT COUNT(*) AS n FROM messages WHERE conversation_id = ? AND event_type = 'security_code_changed'", [chat.id]);
-    assert.equal(note.n, 1);
+    assert.equal(note.n, 0);
 
     // Removing a device: no longer encrypted for.
     await request.delete(`/api/e2ee/devices/${bobTablet.id}`).set(auth(bob.token)).expect(204);
@@ -161,17 +161,9 @@ describe('encrypted messages', () => {
     assert.equal(reRegister.body.error.code, 'DEVICE_REVOKED');
   });
 
-  test('plain fields can\'t ride along, and "encryption required" refuses plaintext', async () => {
+  test("plain fields can't ride along with an E2EE message", async () => {
     const encrypted = await encryptFor(aliceLaptop, chat.id, { t: 'x' });
     await sendEncrypted(aliceLaptop, chat.id, encrypted, { body: 'leak' }).expect(400);
-    config.e2ee.required = true;
-    try {
-      const res = await request.post(`/api/conversations/${chat.id}/messages`).set(auth(alice.token)).send({ body: 'plain' }).expect(400);
-      assert.equal(res.body.error.code, 'ENCRYPTION_REQUIRED');
-      await sendEncrypted(aliceLaptop, chat.id, await encryptFor(aliceLaptop, chat.id, { t: 'fine' })).expect(201);
-    } finally {
-      config.e2ee.required = false;
-    }
   });
 
   test('edit, forward and delete-for-everyone', async () => {

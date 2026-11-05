@@ -241,6 +241,7 @@ function messageRoutes() {
   const limited = rateLimiters.messageActions;
   router.patch('/:messageId', limited, validate({ params: schemas.messageParam, body: schemas.editMessage }), messageController.edit);
   router.delete('/:messageId', limited, validate({ params: schemas.messageParam, query: schemas.deleteMessage }), messageController.remove);
+  router.get('/:messageId/reactions', one, messageController.reactionPeople);
   router.put('/:messageId/reaction', limited, validate({ params: schemas.messageParam, body: schemas.react }), messageController.react);
   router.delete('/:messageId/reaction', limited, one, messageController.unreact);
   router.put('/:messageId/star', limited, one, messageController.star);
@@ -254,6 +255,7 @@ function messageRoutes() {
     messageController.updateLocation,
   );
   router.delete('/:messageId/location/live', limited, one, messageController.stopLocation);
+  router.get('/:messageId/details', one, messageController.details);
   router.post(
     '/:messageId/forward',
     rateLimiters.messages,

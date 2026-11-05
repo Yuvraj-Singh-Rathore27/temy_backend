@@ -14,8 +14,14 @@ try {
   // CI: rely on real environment variables.
 }
 process.env.NODE_ENV = 'test';
+// Tests wipe their database: they must never reach a shared or remote server.
+process.env.DB_HOST = process.env.TEST_DB_HOST || '127.0.0.1';
+process.env.DB_PORT = process.env.TEST_DB_PORT || '3306';
+process.env.DB_USER = process.env.TEST_DB_USER || 'root';
+process.env.DB_PASSWORD = process.env.TEST_DB_PASSWORD ?? '';
 process.env.DB_NAME = process.env.TEST_DB_NAME || 'temu_test';
 process.env.JWT_ACCESS_SECRET ||= 'test-secret-that-is-definitely-longer-than-32-chars';
+process.env.MESSAGE_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString('base64');
 process.env.BCRYPT_ROUNDS = '4';
 // Codes are returned in responses only when explicitly enabled (never in production).
 process.env.OTP_DEV_DISPLAY = 'true';
@@ -121,6 +127,12 @@ export { pool };
 
 /** Fresh, migrated, empty test database. */
 export async function resetDatabase() {
+  // This wipes every table. Refuse anything but a test database on this machine.
+  const [[target]] = await pool.query('SELECT DATABASE() AS name, @@hostname AS host');
+  const { config } = await import('../src/config/index.js');
+  if (!/^temu_test/.test(target.name ?? '') || !['127.0.0.1', 'localhost'].includes(config.db.host)) {
+    throw new Error('Refusing to reset database ' + target.name + ' on ' + config.db.host);
+  }
   await createDatabase();
   await migrateUp({ log: () => {} });
   // Every table except the migration bookkeeping, so new tables can never be forgotten here.

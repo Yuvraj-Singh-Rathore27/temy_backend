@@ -1,3 +1,4 @@
+import { openText } from '../utils/messageCipher.js';
 import { presenceService } from './presenceService.js';
 
 const iso = (value) => (value ? new Date(value).toISOString() : null);
@@ -154,7 +155,7 @@ export function toMessage(row, extras = {}) {
     senderId: row.sender_id,
     senderName: row.sender_name ?? null,
     clientId: row.client_id ?? null,
-    body: deleted ? '' : row.body,
+    body: deleted ? '' : openText(row.body),
     // A built-in sticker ("blob:love", "emoji:😂"); custom stickers are attachments of kind 'sticker'.
     sticker: deleted ? null : (row.sticker ?? null),
     // End-to-end encrypted content: only devices holding one of `keys` can read it.
@@ -174,7 +175,7 @@ export function toMessage(row, extras = {}) {
             id: row.reply_to_id,
             senderId: row.reply_sender_id ?? null,
             senderName: row.reply_sender_name ?? null,
-            body: row.reply_deleted_at || row.reply_body == null ? '' : preview(row.reply_body),
+            body: row.reply_deleted_at || row.reply_body == null ? '' : preview(openText(row.reply_body)),
             sticker: row.reply_deleted_at ? null : (row.reply_sticker ?? null),
             // The quoted text of an encrypted message travels inside the reply's own ciphertext.
             encrypted: Boolean(Number(row.reply_encrypted ?? 0)),
@@ -240,7 +241,7 @@ export function toPin(row, keys) {
     pinnedAt: iso(row.pinned_at),
     senderId: row.sender_id,
     senderName: row.sender_name ?? null,
-    body: row.deleted_at ? '' : preview(row.body),
+    body: row.deleted_at ? '' : preview(openText(row.body)),
     sticker: row.deleted_at ? null : (row.sticker ?? null),
     e2ee: toE2ee(row, keys),
     attachmentSummary: row.deleted_at ? null : attachmentSummaryOf(row),

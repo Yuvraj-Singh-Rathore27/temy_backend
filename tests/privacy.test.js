@@ -170,7 +170,7 @@ describe('production safety (configuration)', () => {
     JSON.parse(
       execFileSync(process.execPath, ['--input-type=module', '-e', "const { config } = await import('./src/config/index.js'); console.log(JSON.stringify({ env: config.env, dev: config.otp.devDisplay }))"], {
         cwd: serverRoot,
-        env: { PATH: process.env.PATH, SYSTEMROOT: process.env.SYSTEMROOT, NODE_ENV: '', DB_NAME: 'x', JWT_ACCESS_SECRET: 'x'.repeat(40), ...env },
+        env: { PATH: process.env.PATH, SYSTEMROOT: process.env.SYSTEMROOT, NODE_ENV: '', DB_NAME: 'x', JWT_ACCESS_SECRET: 'x'.repeat(40), MESSAGE_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString('base64'), ...env },
         encoding: 'utf8',
         stdio: ['ignore', 'pipe', 'pipe'],
       }),
@@ -183,6 +183,11 @@ describe('production safety (configuration)', () => {
     assert.deepEqual(loadConfig({ NODE_ENV: 'production', OTP_DEV_DISPLAY: 'true' }), { env: 'production', dev: false });
     // NODE_ENV forgotten on Railway → still production, never shows codes.
     assert.deepEqual(loadConfig({ NODE_ENV: '', RAILWAY_ENVIRONMENT_NAME: 'production', OTP_DEV_DISPLAY: 'true', JWT_ACCESS_SECRET: 'y'.repeat(40) }).dev, false);
+  });
+
+  test('the server refuses to start without a valid message encryption key', () => {
+    assert.throws(() => loadConfig({ NODE_ENV: 'test', MESSAGE_ENCRYPTION_KEY: '' }), /MESSAGE_ENCRYPTION_KEY/);
+    assert.throws(() => loadConfig({ NODE_ENV: 'test', MESSAGE_ENCRYPTION_KEY: 'too-short' }), /MESSAGE_ENCRYPTION_KEY/);
   });
 
   test('the example JWT secret is refused', () => {

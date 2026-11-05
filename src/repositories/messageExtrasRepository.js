@@ -16,6 +16,20 @@ export const reactionRepository = {
     await pool.execute('DELETE FROM message_reactions WHERE message_id = ? AND user_id = ?', [messageId, userId]);
   },
 
+  /** Who reacted to one message, as seen by `viewerId`: their own reaction first. */
+  async listPeople(messageId, viewerId) {
+    const [rows] = await pool.query(
+      `SELECT r.emoji, u.id AS user_id, u.name, u.avatar_path,
+              EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = u.id AND b.blocked_id = ?) AS blocked_me
+         FROM message_reactions r
+         JOIN users u ON u.id = r.user_id
+        WHERE r.message_id = ?
+        ORDER BY r.user_id = ? DESC, r.id ASC`,
+      [viewerId, messageId, viewerId],
+    );
+    return rows;
+  },
+
   /** Map of messageId -> [{ emoji, userId }] in reaction order. */
   async listFor(messageIds) {
     const result = new Map();

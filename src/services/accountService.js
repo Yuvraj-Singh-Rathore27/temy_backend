@@ -1,4 +1,5 @@
 import bcrypt from 'bcrypt';
+import { openText } from '../utils/messageCipher.js';
 import { pool, withTransaction } from '../db/pool.js';
 import { conversationRepository } from '../repositories/conversationRepository.js';
 import { userRepository } from '../repositories/userRepository.js';
@@ -91,7 +92,7 @@ export const accountService = {
         id: m.id,
         conversationId: m.conversation_id,
         // End-to-end encrypted messages exist on the server only as ciphertext it can't read.
-        text: m.deleted_at || m.encrypted ? null : m.body,
+        text: m.deleted_at || m.encrypted ? null : openText(m.body),
         endToEndEncrypted: Boolean(m.encrypted) || undefined,
         sticker: m.deleted_at ? null : (m.sticker ?? undefined),
         files: m.deleted_at || !m.files ? [] : m.files.split(' | '),

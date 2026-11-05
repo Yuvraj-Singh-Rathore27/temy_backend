@@ -61,7 +61,8 @@ describe('messages', () => {
     assert.equal(res.body.message.status, 'sent');
 
     const [rows] = await pool.query('SELECT sender_id, body FROM messages WHERE id = ?', [res.body.message.id]);
-    assert.deepEqual(rows[0], { sender_id: alice.user.id, body: 'Hello Bob!' });
+    assert.equal(rows[0].sender_id, alice.user.id);
+    assert.match(rows[0].body, /^enc:v1:/); // the text is encrypted in the database
   });
 
   test('store HTML as inert text (rendered escaped by the client)', async () => {

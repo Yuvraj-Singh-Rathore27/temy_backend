@@ -1,4 +1,5 @@
 import { pool } from '../db/pool.js';
+import { logger } from '../utils/logger.js';
 
 export function directKey(userA, userB) {
   return `${Math.min(userA, userB)}:${Math.max(userA, userB)}`;
@@ -199,7 +200,7 @@ export const conversationRepository = {
   // ---- Group receipt watermarks ----
 
   /** Move my read/delivered watermark forward (never back). Returns true if anything changed. */
-  async advanceWatermark({ conversationId, userId, upToId, kind }, connection = pool) {
+  async advanceWatermark({ conversationId, userId, upToId, kind, record = true }, connection = pool) {
     const sql =
       kind === 'read'
         ? `UPDATE conversation_participants
@@ -209,7 +210,73 @@ export const conversationRepository = {
             WHERE conversation_id = ? AND user_id = ? AND COALESCE(last_delivered_message_id, 0) < ?`;
     const params = kind === 'read' ? [upToId, upToId, conversationId, userId, upToId] : [upToId, conversationId, userId, upToId];
     const [result] = await connection.execute(sql, params);
-    return result.affectedRows > 0;
+    const moved = result.affectedRows > 0;
+    if (moved && record) await this.recordReceiptMark({ conversationId, userId, upToId, kind }, connection);
+    return moved;
+  },
+
+  /** Remember when a member's point moved, for "View details". This must never stop receipts from working. */
+  async recordReceiptMark({ conversationId, userId, upToId, kind }, connection = pool) {
+    await connection
+      .execute('INSERT INTO message_receipt_marks (conversation_id, user_id, kind, up_to_message_id, created_at) VALUES (?, ?, ?, ?, ?)', [
+        conversationId,
+        userId,
+        kind,
+        upToId,
+        new Date(),
+      ])
+      .catch((error) => logger.warn('Could not save the time of a message receipt', { error }));
+  },
+
+  /**
+   * Who a group message was for: members other than the sender who had joined when it was sent,
+   * with how far they got. The times are null for receipts from before times were saved.
+   */
+  async groupMessageReceipts({ conversationId, messageId, senderId, sentAt }) {
+    const [rows] = await pool.query(
+      `SELECT u.id, u.name, u.avatar_path,
+              COALESCE(p.last_read_message_id, 0) >= ? AS is_read,
+              COALESCE(p.last_delivered_message_id, 0) >= ? AS is_delivered,
+              (SELECT MIN(k.created_at) FROM message_receipt_marks k
+                WHERE k.conversation_id = p.conversation_id AND k.user_id = p.user_id AND k.kind = 'read' AND k.up_to_message_id >= ?) AS read_at,
+              (SELECT MIN(k.created_at) FROM message_receipt_marks k
+                WHERE k.conversation_id = p.conversation_id AND k.user_id = p.user_id AND k.up_to_message_id >= ?) AS delivered_at,
+              EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = u.id AND b.blocked_id = ?) AS blocked_me
+         FROM conversation_participants p
+         JOIN users u ON u.id = p.user_id
+        WHERE p.conversation_id = ? AND p.user_id <> ? AND p.joined_at <= ?
+        ORDER BY u.name`,
+      [messageId, messageId, messageId, messageId, senderId, conversationId, senderId, sentAt],
+    ).catch(async (error) => {
+      if (error.code !== 'ER_NO_SUCH_TABLE') throw error;
+      // Not migrated yet: who has read it is still known, only the times are missing.
+      return pool.query(
+        `SELECT u.id, u.name, u.avatar_path,
+                COALESCE(p.last_read_message_id, 0) >= ? AS is_read,
+                COALESCE(p.last_delivered_message_id, 0) >= ? AS is_delivered,
+                NULL AS read_at, NULL AS delivered_at,
+                EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = u.id AND b.blocked_id = ?) AS blocked_me
+           FROM conversation_participants p
+           JOIN users u ON u.id = p.user_id
+          WHERE p.conversation_id = ? AND p.user_id <> ? AND p.joined_at <= ?
+          ORDER BY u.name`,
+        [messageId, messageId, senderId, conversationId, senderId, sentAt],
+      );
+    });
+    return rows;
+  },
+
+  /** The other person of a direct chat. */
+  async directMessageRecipient({ conversationId, senderId }) {
+    const [rows] = await pool.query(
+      `SELECT u.id, u.name, u.avatar_path,
+              EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = u.id AND b.blocked_id = ?) AS blocked_me
+         FROM conversation_participants p
+         JOIN users u ON u.id = p.user_id
+        WHERE p.conversation_id = ? AND p.user_id <> ?`,
+      [senderId, conversationId, senderId],
+    );
+    return rows;
   },
 
   /** Lowest watermark across all members: every message up to it was read/delivered by everyone. */

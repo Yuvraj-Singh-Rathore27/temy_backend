@@ -72,11 +72,15 @@ describe('uploading', () => {
     assert.equal(await storedFileExists(attachmentStorage.objectKey(rows[0].storage_key)), true);
   });
 
-  test('blocks programs, by content and by extension', async () => {
-    const disguised = await upload(alice, ab, EXE, 'cute-cat.jpg').expect(415);
-    assert.equal(disguised.body.error.code, 'BLOCKED_FILE_TYPE');
-    await upload(alice, ab, Buffer.from('echo hi'), 'run.bat').expect(415);
-    await upload(alice, ab, Buffer.from('alert(1)'), 'evil.js').expect(415);
+  test('programs can be sent, but are only ever served as plain downloads', async () => {
+    const disguised = (await upload(alice, ab, EXE, 'cute-cat.jpg').expect(201)).body.attachment;
+    assert.equal(disguised.kind, 'file');
+    assert.equal(disguised.mimeType, 'application/octet-stream');
+    const res = await request.get(disguised.url).set(auth(alice.token)).expect(200);
+    assert.match(res.headers['content-disposition'], /^attachment/);
+    assert.equal(res.headers['content-type'], 'application/octet-stream');
+    await upload(alice, ab, Buffer.from('echo hi'), 'run.bat').expect(201);
+    await upload(alice, ab, Buffer.from('alert(1)'), 'evil.js').expect(201);
   });
 
   test('enforces size limits per kind', async () => {

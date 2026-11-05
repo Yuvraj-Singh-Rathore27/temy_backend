@@ -8,6 +8,10 @@ import { realtime } from '../sockets/realtime.js';
  * (delete for me, stars) only to the user's own other tabs.
  */
 export const messageController = {
+  async details(req, res) {
+    res.json(await messageService.details(req.user.id, req.valid.params.messageId));
+  },
+
   /** Specific messages by id (to decrypt files in a gallery, quoted messages…). */
   async batch(req, res) {
     res.json({ messages: await messageService.batch(req.user.id, req.valid.query.ids, req.deviceId) });
@@ -29,6 +33,10 @@ export const messageController = {
     const hidden = await messageService.deleteForMe(req.user.id, messageId);
     realtime.emitToUsers([req.user.id], 'message:hidden', hidden);
     return res.json(hidden);
+  },
+
+  async reactionPeople(req, res) {
+    res.json({ reactions: await messageService.reactionPeople(req.user.id, req.valid.params.messageId) });
   },
 
   async react(req, res) {

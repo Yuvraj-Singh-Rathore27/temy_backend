@@ -33,8 +33,9 @@ export const attachmentService = {
 
       const head = await attachmentStorage.readHead(file.path);
       const wantsAudio = kindHint === 'voice' || kindHint === 'audio';
-      const detected = detectFileType(head, file.originalname, { wantsAudio });
-      if (detected.blocked) throw new AppError(415, 'BLOCKED_FILE_TYPE', detected.blocked);
+      const type = detectFileType(head, file.originalname, { wantsAudio });
+      // Any file type can be sent, as before. Programs are stored as opaque files and only ever served as downloads.
+      const detected = type.blocked ? { mime: 'application/octet-stream', kind: 'file' } : type;
 
       let kind = detected.kind;
       if (kindHint === 'sticker') {

@@ -1,4 +1,5 @@
 import { pool } from '../db/pool.js';
+import { openText, sealText } from '../utils/messageCipher.js';
 import { escapeLike } from '../utils/text.js';
 
 /** Message columns plus a preview of the message it replies to. */
@@ -16,8 +17,20 @@ const SELECT = `
     FROM messages m
     LEFT JOIN messages r ON r.id = m.reply_to_id`;
 
-/** Search reads plaintext messages only; left to itself the planner walks every message instead. */
-const SEARCH_SELECT = SELECT.replace('FROM messages m', 'FROM messages m FORCE INDEX (idx_messages_plain)');
+/**
+ * Search reads non-E2EE messages only; left to itself the planner walks every message instead.
+ * Takes the file-name pattern as its first parameter.
+ */
+const SEARCH_SELECT = SELECT.replace(
+  'FROM messages m',
+  `, EXISTS (SELECT 1 FROM attachments fa WHERE fa.message_id = m.id AND fa.original_name LIKE ?) AS file_match
+    FROM messages m FORCE INDEX (idx_messages_plain)`,
+);
+const SEARCH_BATCH = 500;
+const SEARCH_MAX_SCANNED = 20_000;
+
+/** Case- and accent-insensitive comparison form, as the database collation did. */
+const folded = (text) => text.normalize('NFKD').replace(/\p{M}/gu, '').toLocaleLowerCase();
 
 /** Excludes messages the viewer deleted "for me". Takes the viewer id as its parameter. */
 const VISIBLE_TO = 'NOT EXISTS (SELECT 1 FROM message_hidden h WHERE h.message_id = m.id AND h.user_id = ?)';
@@ -32,7 +45,7 @@ export const messageRepository = {
         conversationId,
         senderId,
         clientId ?? null,
-        body,
+        sealText(body),
         sticker,
         encrypted ? 1 : 0,
         encrypted?.ciphertext ?? null,
@@ -133,7 +146,7 @@ export const messageRepository = {
   async updateBody(id, body, at) {
     const [result] = await pool.execute(
       'UPDATE messages SET body = ?, edited_at = ? WHERE id = ? AND deleted_at IS NULL',
-      [body, at, id],
+      [sealText(body), at, id],
     );
     return result.affectedRows === 1;
   },
@@ -156,32 +169,41 @@ export const messageRepository = {
   },
 
   /**
-   * Full-text-ish search over messages the user can see (their conversations,
-   * not deleted, not hidden), newest first. Optionally within one conversation.
-   * Encrypted messages are skipped: the server only has their ciphertext (they are
-   * searched on the device), and their files are all named "encrypted".
+   * Search over messages the user can see (their conversations, not deleted, not hidden),
+   * newest first, optionally within one conversation. Message text is encrypted in the
+   * database, so it is compared after decrypting, batch by batch, over the newest
+   * SEARCH_MAX_SCANNED messages. E2EE messages are skipped (searched on the device).
    */
   async search({ userId, query, conversationId, limit }) {
+    const needle = folded(query);
     const pattern = `%${escapeLike(query)}%`;
-    const params = [userId, pattern, pattern, userId];
-    let scope = '';
-    if (conversationId) {
-      scope = 'AND m.conversation_id = ?';
-      params.push(conversationId);
+    const matches = [];
+    let beforeId = null;
+    for (let scanned = 0; scanned < SEARCH_MAX_SCANNED && matches.length < limit; ) {
+      const params = [pattern, userId, userId];
+      if (conversationId) params.push(conversationId);
+      if (beforeId) params.push(beforeId);
+      params.push(SEARCH_BATCH);
+      const [rows] = await pool.query(
+        `${SEARCH_SELECT}
+           JOIN conversation_participants p ON p.conversation_id = m.conversation_id AND p.user_id = ?
+          WHERE m.encrypted = 0
+            AND m.deleted_at IS NULL
+            AND ${VISIBLE_TO}
+            ${conversationId ? 'AND m.conversation_id = ?' : ''}
+            ${beforeId ? 'AND m.id < ?' : ''}
+          ORDER BY m.id DESC
+          LIMIT ?`,
+        params,
+      );
+      for (const row of rows) {
+        if (Number(row.file_match) || folded(openText(row.body) ?? '').includes(needle)) matches.push(row);
+      }
+      if (rows.length < SEARCH_BATCH) break;
+      scanned += rows.length;
+      beforeId = rows[rows.length - 1].id;
     }
-    params.push(limit);
-    const [rows] = await pool.query(
-      `${SEARCH_SELECT}
-         JOIN conversation_participants p ON p.conversation_id = m.conversation_id AND p.user_id = ?
-        WHERE m.encrypted = 0
-          AND m.deleted_at IS NULL
-          AND (m.body LIKE ? OR EXISTS (SELECT 1 FROM attachments fa WHERE fa.message_id = m.id AND fa.original_name LIKE ?))
-          AND ${VISIBLE_TO} ${scope}
-        ORDER BY m.id DESC
-        LIMIT ?`,
-      params,
-    );
-    return rows;
+    return matches.slice(0, limit);
   },
 
   /**

@@ -1,8 +1,6 @@
 import crypto from 'node:crypto';
 import { config } from '../config/index.js';
-import { pool, withTransaction } from '../db/pool.js';
 import { deviceRepository } from '../repositories/deviceRepository.js';
-import { messageRepository } from '../repositories/messageRepository.js';
 import { AppError } from '../utils/AppError.js';
 
 const iso = (value) => (value ? new Date(value).toISOString() : null);
@@ -37,10 +35,9 @@ const CACHE_MS = 60_000;
 
 export const e2eeService = {
   /**
-   * Register this browser's public key (idempotent for the same key). The first
-   * device of an account is silent; later ones post "security code changed" into
-   * the user's one-to-one chats, so contacts can re-verify.
-   * Returns { device, events: [{ messageId, participantIds }] }.
+   * Register this browser's public key (idempotent for the same key). New messages no
+   * longer use these keys; they only open older end-to-end encrypted messages on this device.
+   * Returns { device, events: [] }.
    */
   async registerDevice(userId, { publicKey, name }) {
     const bytes = parsePublicKey(publicKey);
@@ -56,35 +53,8 @@ export const e2eeService = {
     if ((await deviceRepository.countActive(userId)) >= config.e2ee.maxDevicesPerUser) {
       throw new AppError(409, 'TOO_MANY_DEVICES', `You can use TEMU on up to ${config.e2ee.maxDevicesPerUser} devices. Remove one in Settings → Linked devices.`);
     }
-    const hadDevices = await deviceRepository.hasAny(userId);
     const id = await deviceRepository.create({ userId, publicKey: bytes.toString('base64'), fingerprint, name, at: now });
-    const events = hadDevices ? await this.recordSecurityChange(userId, now) : [];
-    return { device: toDevice(await deviceRepository.findById(id), id), events };
-  },
-
-  /** "Ann's security code changed" in each of Ann's one-to-one chats (not moving the chat up). */
-  async recordSecurityChange(userId, at) {
-    const [rows] = await pool.execute(
-      `SELECT c.id, (SELECT u.name FROM users u WHERE u.id = ?) AS name,
-              (SELECT op.user_id FROM conversation_participants op WHERE op.conversation_id = c.id AND op.user_id <> ? LIMIT 1) AS partner_id
-         FROM conversation_participants p JOIN conversations c ON c.id = p.conversation_id AND c.type = 'direct'
-        WHERE p.user_id = ?`,
-      [userId, userId, userId],
-    );
-    const events = [];
-    for (const row of rows) {
-      const messageId = await withTransaction((connection) =>
-        messageRepository.insertEvent(connection, {
-          conversationId: row.id,
-          actorId: userId,
-          type: 'security_code_changed',
-          data: { user: { id: userId, name: row.name } },
-          at,
-        }),
-      );
-      events.push({ messageId, participantIds: [userId, row.partner_id].filter(Boolean) });
-    }
-    return events;
+    return { device: toDevice(await deviceRepository.findById(id), id), events: [] };
   },
 
   async listDevices(userId, currentDeviceId) {

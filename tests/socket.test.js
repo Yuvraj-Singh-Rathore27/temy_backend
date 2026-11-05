@@ -85,7 +85,8 @@ describe('real-time messaging', () => {
     assert.equal(ack.data.message.senderId, alice.user.id);
 
     const [rows] = await pool.query('SELECT body, sender_id FROM messages WHERE id = ?', [ack.data.message.id]);
-    assert.deepEqual(rows[0], { body: 'Hi Bob 👋', sender_id: alice.user.id });
+    assert.equal(rows[0].sender_id, alice.user.id);
+    assert.match(rows[0].body, /^enc:v1:/); // the text is encrypted in the database
 
     const received = await incoming;
     assert.equal(received.id, ack.data.message.id);

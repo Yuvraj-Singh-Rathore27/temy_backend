@@ -7,11 +7,12 @@ import { locationRepository } from '../repositories/locationRepository.js';
 import { pinRepository, reactionRepository, starRepository } from '../repositories/messageExtrasRepository.js';
 import { messageRepository } from '../repositories/messageRepository.js';
 import { AppError } from '../utils/AppError.js';
+import { openText } from '../utils/messageCipher.js';
 import { blockService } from './blockService.js';
 import { e2eeService } from './e2eeService.js';
 import { attachmentStorage } from './attachmentStorage.js';
 import { conversationService } from './conversationService.js';
-import { groupStatus, toAttachment, toLocation, toMessage, toPin } from './serializers.js';
+import { avatarUrl, groupStatus, toAttachment, toLocation, toMessage, toPin } from './serializers.js';
 
 const messageNotFound = () => AppError.notFound('Message not found');
 
@@ -167,7 +168,6 @@ export const messageService = {
       forwardedFrom = source.id;
     }
     const forwarded = Boolean(forwardedFrom);
-    if (config.e2ee.required && !encrypted) throw new AppError(400, 'ENCRYPTION_REQUIRED', 'Messages must be end-to-end encrypted');
     if (encrypted && (body || sticker || location)) throw AppError.badRequest('An encrypted message carries its content inside the ciphertext');
     if (encryptedLocation && !encrypted) throw AppError.badRequest('An encrypted location needs an encrypted message');
     if (!body && attachmentIds.length === 0 && !location && !sticker && !forwarded && !encrypted) throw AppError.badRequest('Message cannot be empty');
@@ -231,7 +231,7 @@ export const messageService = {
         }
         await conversationRepository.setLastMessage(connection, { conversationId, messageId: id, at });
         // In groups the sender has obviously "read" their own message (keeps the group-wide minimum moving).
-        if (isGroup) await conversationRepository.advanceWatermark({ conversationId, userId: senderId, upToId: id, kind: 'read' }, connection);
+        if (isGroup) await conversationRepository.advanceWatermark({ conversationId, userId: senderId, upToId: id, kind: 'read', record: false }, connection);
         return id;
       });
     } catch (error) {
@@ -267,7 +267,7 @@ export const messageService = {
       : null;
     for (const conversationId of new Set(conversationIds)) {
       // Attachments are copied by reference: the forwarded message shares the stored files.
-      results.push(await this.send({ senderId: userId, conversationId, body: source.body, sticker: source.sticker, location, forwardedFrom: source.id }));
+      results.push(await this.send({ senderId: userId, conversationId, body: openText(source.body), sticker: source.sticker, location, forwardedFrom: source.id }));
     }
     return results;
   },
@@ -290,9 +290,52 @@ export const messageService = {
       await withTransaction((connection) => messageRepository.replaceEncrypted(connection, messageId, encrypted, new Date()));
     } else {
       if (encrypted || !body) throw AppError.badRequest('This message is not encrypted');
-      if (row.body !== body) await messageRepository.updateBody(messageId, body, new Date());
+      if (openText(row.body) !== body) await messageRepository.updateBody(messageId, body, new Date());
     }
     return this.broadcastCopy(messageId);
+  },
+
+  /**
+   * "View details": who a message reached and who read it, with times. Only its sender may see this.
+   * `readAt` / `deliveredAt` are null when it happened before times were saved.
+   */
+  async details(userId, messageId) {
+    const row = await this.getAccessible(userId, messageId);
+    assertRegular(row);
+    if (row.sender_id !== userId) throw AppError.forbidden('Only the sender can see who read a message');
+    if (row.deleted_at) throw AppError.badRequest('This message was deleted');
+    const iso = (value) => (value ? new Date(value).toISOString() : null);
+    const conversationId = row.conversation_id;
+    const isGroup = (await conversationRepository.getType(conversationId)) === 'group';
+    const rows = isGroup
+      ? await conversationRepository.groupMessageReceipts({ conversationId, messageId, senderId: userId, sentAt: row.created_at })
+      : (await conversationRepository.directMessageRecipient({ conversationId, senderId: userId })).map((member) => ({
+          ...member,
+          is_read: Boolean(row.read_at),
+          is_delivered: Boolean(row.delivered_at),
+          read_at: row.read_at,
+          delivered_at: row.delivered_at,
+        }));
+    const members = rows.map((member) => {
+      const read = Boolean(Number(member.is_read));
+      const delivered = read || Boolean(Number(member.is_delivered));
+      return {
+        id: member.id,
+        name: member.name,
+        avatarUrl: Number(member.blocked_me) ? null : avatarUrl(member.avatar_path),
+        status: read ? 'read' : delivered ? 'delivered' : 'sent',
+        readAt: read ? iso(member.read_at) : null,
+        deliveredAt: delivered ? iso(member.delivered_at ?? member.read_at) : null,
+      };
+    });
+    return {
+      messageId,
+      sentAt: iso(row.created_at),
+      total: members.length,
+      readCount: members.filter((m) => m.status === 'read').length,
+      deliveredCount: members.filter((m) => m.status !== 'sent').length,
+      members,
+    };
   },
 
   /** "Delete for everyone": the sender only, within the time limit. Content and attachments are erased. */
@@ -335,6 +378,20 @@ export const messageService = {
     }
     const reactions = (await reactionRepository.listFor([messageId])).get(messageId) ?? [];
     return { conversationId: row.conversation_id, messageId, reactions };
+  },
+
+  /** Who reacted to a message, with name and photo. Anyone in the chat may see this. */
+  async reactionPeople(userId, messageId) {
+    const row = await this.getAccessible(userId, messageId);
+    assertRegular(row);
+    if (row.deleted_at) return [];
+    const rows = await reactionRepository.listPeople(messageId, userId);
+    return rows.map((reaction) => ({
+      emoji: reaction.emoji,
+      userId: reaction.user_id,
+      name: reaction.name,
+      avatarUrl: Number(reaction.blocked_me) ? null : avatarUrl(reaction.avatar_path),
+    }));
   },
 
   async setStar(userId, messageId, starred) {
@@ -423,7 +480,7 @@ export const messageService = {
   /** Search the user's own messages, optionally within one conversation. */
   async search(userId, { q, conversationId }, deviceId = null) {
     if (conversationId) await conversationService.assertParticipant(conversationId, userId);
-    // Only plaintext messages can be searched here; encrypted ones are searched on the device.
+    // Older end-to-end encrypted messages can't be searched here; they are searched on the device.
     const rows = await messageRepository.search({ userId, query: q, conversationId, limit: 50 });
     return withExtras(rows, userId, { deviceId });
   },

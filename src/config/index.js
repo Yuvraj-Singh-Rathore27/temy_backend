@@ -48,6 +48,11 @@ if (/change-?me/i.test(jwtSecret)) {
   throw new Error('JWT_ACCESS_SECRET is still the example value. Generate a random one (see README).');
 }
 
+const messageEncryptionKey = Buffer.from(required('MESSAGE_ENCRYPTION_KEY'), 'base64');
+if (messageEncryptionKey.length !== 32) {
+  throw new Error('MESSAGE_ENCRYPTION_KEY must be 32 random bytes in base64 (see .env.example)');
+}
+
 const storageDriver = env.STORAGE_DRIVER || 'local';
 if (!['local', 's3'].includes(storageDriver)) throw new Error('STORAGE_DRIVER must be "local" or "s3"');
 if (storageDriver === 's3' && !env.S3_BUCKET) throw new Error('STORAGE_DRIVER=s3 needs S3_BUCKET');
@@ -156,8 +161,8 @@ export const config = Object.freeze({
   },
   // End-to-end encryption. With `required`, the server refuses plaintext chat messages
   // (the app always encrypts; the switch exists for API clients and tests).
+  messageEncryption: { key: messageEncryptionKey },
   e2ee: {
-    required: env.E2EE_REQUIRED === 'true',
     maxDevicesPerUser: int('MAX_DEVICES_PER_USER', 10),
   },
   sockets: {

@@ -5,6 +5,7 @@ import { settingsRepository } from '../repositories/settingsRepository.js';
 import { userRepository } from '../repositories/userRepository.js';
 import { realtime } from '../sockets/realtime.js';
 import { logger } from '../utils/logger.js';
+import { openText } from '../utils/messageCipher.js';
 import { presenceService } from './presenceService.js';
 import { pushService } from './pushService.js';
 import { avatarUrl } from './serializers.js';
@@ -38,13 +39,14 @@ export function messageSummary(message) {
 }
 
 export function toNotification(row) {
+  const body = openText(row.message_body);
   return {
     id: row.id,
     type: row.type,
     actor: row.actor_id ? { id: row.actor_id, name: row.actor_name, avatarUrl: avatarUrl(row.actor_avatar_path) } : null,
     conversationId: row.conversation_id ?? null,
     messageId: row.message_id ?? null,
-    preview: row.message_body ? (row.message_body.length > 120 ? `${row.message_body.slice(0, 120)}…` : row.message_body) : null,
+    preview: body ? (body.length > 120 ? `${body.slice(0, 120)}…` : body) : null,
     read: Boolean(row.read_at),
     createdAt: iso(row.created_at),
   };

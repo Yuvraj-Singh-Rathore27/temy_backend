@@ -55,7 +55,7 @@ export function registerChatHandlers(socket) {
     createHandler(socket, {
       schema: schemas.socketSend,
       limiter: sendLimiter,
-      handler: async ({ conversationId, body, clientId, replyToId, attachmentIds, location, sticker, encrypted, encryptedLocation, forwardFrom, mentions }) => {
+      handler: async ({ conversationId, body, clientId, replyToId, attachmentIds, location, sticker, encrypted, encryptedLocation, forwardFrom, mentions, mentionAll }) => {
         const result = await messageService.send({
           senderId: userId,
           conversationId,
@@ -69,6 +69,7 @@ export function registerChatHandlers(socket) {
           encryptedLocation,
           forwardFrom,
           mentions,
+          mentionAll,
         });
         await ensureConversationAccess(socket, conversationId);
         realtime.broadcastMessage(result);

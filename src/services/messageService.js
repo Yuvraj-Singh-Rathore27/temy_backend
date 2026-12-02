@@ -73,6 +73,15 @@ function assertRegular(row) {
 
 const ageMs = (row) => Date.now() - new Date(row.created_at).getTime();
 
+/** "@all": any member in groups of up to this size; in bigger groups only admins. */
+export const MENTION_ALL_MAX_MEMBERS = 32;
+
+/** May `senderId` alert everyone with "@all" here? Groups only. */
+export async function canMentionAll(senderId, conversationId, memberCount) {
+  if (memberCount <= MENTION_ALL_MAX_MEMBERS) return true;
+  return ['owner', 'admin'].includes(await groupRepository.role(conversationId, senderId));
+}
+
 // Group read/delivered point last announced to each group ("<conversationId>:<kind>" -> message id).
 const groupStatusSent = new Map();
 
@@ -143,7 +152,8 @@ export const messageService = {
    * content (text, sticker, static location, file keys, quote) inside the ciphertext.
    * `encryptedLocation`: { ciphertext, iv, liveMinutes } for an encrypted live location.
    * `forwardFrom`: an encrypted message re-encrypted by the sender's device; its files are shared.
-   * `mentions`: user ids @mentioned in an encrypted message (the server can't read the text).
+   * `mentions`: user ids picked from the @ list (for encrypted messages the only way to know them).
+   * `mentionAll`: "@all" in a group; ignored where the sender may not use it.
    */
   async send({
     senderId,
@@ -159,6 +169,7 @@ export const messageService = {
     encryptedLocation = null,
     forwardFrom = null,
     mentions = [],
+    mentionAll = false,
   }) {
     const participantIds = await this.assertCanPost(senderId, conversationId);
     if (forwardFrom) {
@@ -173,8 +184,8 @@ export const messageService = {
     if (!body && attachmentIds.length === 0 && !location && !sticker && !forwarded && !encrypted) throw AppError.badRequest('Message cannot be empty');
     if (sticker && (body || attachmentIds.length > 0 || location)) throw AppError.badRequest('A sticker is sent on its own');
     if (encrypted) await e2eeService.assertEnvelope(senderId, conversationId, encrypted);
-    // Only people in the chat can be @mentioned (used for notifications; the text stays encrypted).
-    const mentionedIds = encrypted ? [...new Set(mentions)].filter((id) => id !== senderId && participantIds.includes(id)) : [];
+    // Only people in the chat can be @mentioned (used for notifications).
+    const mentionedIds = [...new Set(mentions)].filter((id) => id !== senderId && participantIds.includes(id));
     if (location && attachmentIds.length > 0) throw AppError.badRequest('A location cannot be sent together with files');
 
     if (clientId) {
@@ -190,6 +201,7 @@ export const messageService = {
       }
     }
     const isGroup = (await conversationRepository.getType(conversationId)) === 'group';
+    const allMentioned = Boolean(mentionAll) && isGroup && (await canMentionAll(senderId, conversationId, participantIds.length));
 
     const at = new Date();
     let messageId;
@@ -242,7 +254,10 @@ export const messageService = {
     }
 
     const [message] = await withExtras([await messageRepository.findById(messageId)], null, { allKeys: true });
-    return { message, created: true, participantIds, mentions: mentionedIds };
+    // Who is mentioned travels with the live message (not stored), so open tabs alert the same people as push.
+    if (mentionedIds.length > 0) message.mentions = mentionedIds;
+    if (allMentioned) message.mentionAll = true;
+    return { message, created: true, participantIds, mentions: mentionedIds, mentionAll: allMentioned };
   },
 
   async duplicateResult(row, conversationId) {

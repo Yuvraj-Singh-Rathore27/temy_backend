@@ -1,7 +1,7 @@
 import { pool } from '../db/pool.js';
 import { escapeLike } from '../utils/text.js';
 
-const COLUMNS = ['id', 'name', 'email', 'email_verified_at', 'about', 'status', 'avatar_path', 'last_seen_at', 'created_at'];
+const COLUMNS = ['id', 'name', 'email', 'employee_id', 'department', 'email_verified_at', 'about', 'status', 'avatar_path', 'last_seen_at', 'created_at'];
 
 /** Public user columns, optionally prefixed with a table alias (never includes password_hash). */
 export function userColumns(alias) {
@@ -33,12 +33,11 @@ export const userRepository = {
     return rows;
   },
 
-  async create({ name, email, passwordHash }) {
-    const [result] = await pool.execute('INSERT INTO users (name, email, password_hash) VALUES (?, ?, ?)', [
-      name,
-      email,
-      passwordHash,
-    ]);
+  async create({ name, email, passwordHash, employeeId = null, department = null }) {
+    const [result] = await pool.execute(
+      'INSERT INTO users (name, email, password_hash, employee_id, department) VALUES (?, ?, ?, ?, ?)',
+      [name, email, passwordHash, employeeId, department],
+    );
     return result.insertId;
   },
 
@@ -125,10 +124,10 @@ export const userRepository = {
   },
 
   /** Re-registration of a never-verified account: the new registrant gets to set name/password. */
-  async resetUnverified(id, { name, passwordHash }) {
+  async resetUnverified(id, { name, passwordHash, employeeId = null, department = null }) {
     const [result] = await pool.execute(
-      'UPDATE users SET name = ?, password_hash = ? WHERE id = ? AND email_verified_at IS NULL',
-      [name, passwordHash, id],
+      'UPDATE users SET name = ?, password_hash = ?, employee_id = ?, department = ? WHERE id = ? AND email_verified_at IS NULL',
+      [name, passwordHash, employeeId, department, id],
     );
     return result.affectedRows === 1;
   },

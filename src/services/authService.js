@@ -46,17 +46,17 @@ export const authService = {
    * verification anyway); returns { requiresVerification, email, retryAfterSeconds, devOtp? }.
    * Otherwise (for now) the email is trusted and the session starts right away.
    */
-  async register({ name, email, password }, meta) {
+  async register({ name, email, password, employeeId = null, department = null }, meta) {
     const passwordHash = await bcrypt.hash(password, config.auth.bcryptRounds);
     let user = await userRepository.findByEmail(email);
     if (user?.email_verified_at) throw AppError.conflict(ACCOUNT_EXISTS);
 
     if (user) {
-      if (!(await userRepository.resetUnverified(user.id, { name, passwordHash }))) throw AppError.conflict(ACCOUNT_EXISTS);
+      if (!(await userRepository.resetUnverified(user.id, { name, passwordHash, employeeId, department }))) throw AppError.conflict(ACCOUNT_EXISTS);
       user = await userRepository.findById(user.id);
     } else {
       try {
-        user = await userRepository.findById(await userRepository.create({ name, email, passwordHash }));
+        user = await userRepository.findById(await userRepository.create({ name, email, passwordHash, employeeId, department }));
       } catch (error) {
         if (error.code === 'ER_DUP_ENTRY') throw AppError.conflict(ACCOUNT_EXISTS);
         throw error;

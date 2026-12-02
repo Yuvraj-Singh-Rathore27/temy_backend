@@ -224,6 +224,7 @@ export const callService = {
     const payload = toLiveCall(call, call.caller, call.callee);
     realtime.toTab(call.callerId, call.callerTab, 'call:accepted', { call: payload });
     realtime.toUserExceptTab(userId, tabId, 'call:handled', { callId });
+    notificationService.run(() => notificationService.callRingEnded({ call, calleeId: userId }), { userId });
     return { call: payload, iceServers: this.iceServers(userId) };
   },
 
@@ -267,6 +268,8 @@ export const callService = {
       notificationService.run(() => notificationService.callMissed({ call: toLiveCall(call, call.caller, call.callee), calleeId: call.calleeId }), {
         userId: call.callerId,
       });
+    } else if (status === 'rejected') {
+      notificationService.run(() => notificationService.callRingEnded({ call, calleeId: call.calleeId }), { userId: call.calleeId });
     }
   },
 

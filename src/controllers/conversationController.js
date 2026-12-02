@@ -38,6 +38,7 @@ export const conversationController = {
       encryptedLocation: req.valid.body.encryptedLocation,
       forwardFrom: req.valid.body.forwardFrom,
       mentions: req.valid.body.mentions,
+      mentionAll: req.valid.body.mentionAll,
     });
     if (result.created) {
       realtime.broadcastMessage(result);

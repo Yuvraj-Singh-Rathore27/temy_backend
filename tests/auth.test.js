@@ -1,7 +1,8 @@
+// helpers.js must come first: it points the app at the test database before config is read.
+import { auth, closeAll, pool, registerUser, resetDatabase, startServer } from './helpers.js';
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { config } from '../src/config/index.js';
-import { auth, closeAll, pool, registerUser, resetDatabase, startServer } from './helpers.js';
 
 let server;
 let request;

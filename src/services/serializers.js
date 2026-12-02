@@ -26,6 +26,9 @@ export function canSeePresence(row) {
   }
 }
 
+/** Employee ID and department (optional, given at sign-up) are shown to everyone. */
+const workFields = (row) => ({ employeeId: row.employee_id ?? null, department: row.department ?? null });
+
 /** Email addresses are personal: only people this user saved as a contact see it. */
 export const canSeeEmail = (row) => Boolean(Number(row.saved_me)) && !Number(row.blocked_me);
 
@@ -53,6 +56,7 @@ export function toUser(row) {
     id: row.id,
     name: row.name,
     email: row.email,
+    ...workFields(row),
     about: row.about ?? null,
     status: row.status ?? 'available',
     avatarUrl: avatarUrl(row.avatar_path),
@@ -67,6 +71,7 @@ export function toPublicUser(row) {
     id: row.id,
     name: row.name,
     email: canSeeEmail(row) ? row.email : null,
+    ...workFields(row),
     isContact: Boolean(Number(row.is_contact)),
     ...profileFields(row),
   };
@@ -79,6 +84,7 @@ export function toContact(row) {
     id: row.id,
     name: row.name,
     email: canSeeEmail(row) ? row.email : null,
+    ...workFields(row),
     ...profileFields(row),
     addedAt: iso(row.added_at),
     conversationId: row.conversation_id ?? null,
@@ -266,6 +272,7 @@ export function toConversation(row, keys = {}) {
     createdAt: iso(row.created_at),
     lastMessageAt: iso(row.last_message_at),
     unreadCount: Number(row.unread_count ?? 0),
+    unreadMention: Boolean(Number(row.unread_mention ?? 0)),
     // Only a mute that is still running counts.
     mutedUntil: row.muted_until && new Date(row.muted_until) > new Date() ? iso(row.muted_until) : null,
     wallpaper: row.wallpaper ?? null, // mine only; null = my default wallpaper
@@ -274,6 +281,8 @@ export function toConversation(row, keys = {}) {
       : {
           id: row.peer_id,
           name: row.peer_name,
+          employeeId: row.peer_employee_id ?? null,
+          department: row.peer_department ?? null,
           isContact: Boolean(Number(row.peer_is_contact)),
           ...(() => {
             const peer = {

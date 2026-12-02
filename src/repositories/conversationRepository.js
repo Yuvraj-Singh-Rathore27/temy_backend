@@ -16,6 +16,13 @@ const UNREAD_COUNT = `
       AND (CASE WHEN c.type = 'group' THEN um.id > COALESCE(me.last_read_message_id, 0) ELSE um.read_at IS NULL END)
       AND NOT EXISTS (SELECT 1 FROM message_hidden h WHERE h.message_id = um.id AND h.user_id = me.user_id))`;
 
+/** Groups: someone @mentioned me (or "@all") in a message I haven't read yet. Shown as "@" in the chat list. */
+const UNREAD_MENTION = `
+  (c.type = 'group' AND EXISTS (
+    SELECT 1 FROM notifications nm JOIN messages mm ON mm.id = nm.message_id
+     WHERE nm.user_id = me.user_id AND nm.conversation_id = c.id AND nm.type = 'mention'
+       AND nm.message_id > COALESCE(me.last_read_message_id, 0) AND mm.deleted_at IS NULL))`;
+
 /**
  * Conversation rows as seen by `me`: the other person (direct chats) or the
  * group details, the last message, and my unread count. Always filtered by my
@@ -24,7 +31,7 @@ const UNREAD_COUNT = `
 const CONVERSATION_SELECT = `
   SELECT c.id, c.type, c.created_at, c.last_message_at,
          me.role AS my_role,
-         u.id AS peer_id, u.name AS peer_name, u.email AS peer_email, u.last_seen_at AS peer_last_seen_at,
+         u.id AS peer_id, u.name AS peer_name, u.email AS peer_email, u.employee_id AS peer_employee_id, u.department AS peer_department, u.last_seen_at AS peer_last_seen_at,
          u.about AS peer_about, u.status AS peer_status, u.avatar_path AS peer_avatar_path,
          EXISTS(SELECT 1 FROM blocks b WHERE b.blocker_id = me.user_id AND b.blocked_id = u.id) AS peer_blocked_by_me,
          EXISTS(SELECT 1 FROM blocks b WHERE b.blocker_id = u.id AND b.blocked_id = me.user_id) AS peer_blocked_me,
@@ -53,7 +60,8 @@ const CONVERSATION_SELECT = `
          (SELECT IF(ll.is_live, 'live', 'static') FROM message_locations ll WHERE ll.message_id = m.id) AS lm_location_kind,
          (SELECT cs.muted_until FROM chat_settings cs WHERE cs.user_id = me.user_id AND cs.conversation_id = c.id) AS muted_until,
          (SELECT cs.wallpaper FROM chat_settings cs WHERE cs.user_id = me.user_id AND cs.conversation_id = c.id) AS wallpaper,
-         ${UNREAD_COUNT} AS unread_count
+         ${UNREAD_COUNT} AS unread_count,
+         ${UNREAD_MENTION} AS unread_mention
     FROM conversation_participants me
     JOIN conversations c ON c.id = me.conversation_id
     -- The other person exists only in direct chats.

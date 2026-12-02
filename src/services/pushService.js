@@ -18,7 +18,7 @@ function ensureConfigured() {
 export const PUSH_SERVICE_HOSTS =
   /^(fcm\.googleapis\.com|android\.googleapis\.com|updates\.push\.services\.mozilla\.com|[a-z0-9-]+\.push\.services\.mozilla\.com|web\.push\.apple\.com|[a-z0-9-]+\.push\.apple\.com|[a-z0-9-]+\.notify\.windows\.com)$/;
 
-/** Web Push: notifications delivered by the browser's push service even when TEMU is closed. */
+/** Web Push: notifications delivered by the browser's push service even when VAKA is closed. */
 export const pushService = {
   async subscribe(userId, sessionId, { endpoint, keys }, userAgent) {
     if (!config.push.enabled) throw new AppError(503, 'PUSH_DISABLED', 'Push notifications are not set up on this server');
@@ -42,8 +42,9 @@ export const pushService = {
   /**
    * Send to every device of a user. Expired subscriptions (404/410) are removed.
    * Never throws: notifications are best-effort.
+   * `ttl`: seconds the push service may hold it for a device that is offline.
    */
-  async sendToUser(userId, payload) {
+  async sendToUser(userId, payload, { ttl = 60 * 60 } = {}) {
     if (!ensureConfigured()) return 0;
     const now = new Date();
     const subscriptions = await pushRepository.listActiveForUser(userId, now);
@@ -54,7 +55,7 @@ export const pushService = {
           await webpush.sendNotification(
             { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
             JSON.stringify(payload),
-            { TTL: 60 * 60, urgency: 'high', topic: payload.tag?.slice(0, 32).replace(/[^A-Za-z0-9_-]/g, '') || undefined },
+            { TTL: ttl, urgency: 'high', topic: payload.tag?.slice(0, 32).replace(/[^A-Za-z0-9_-]/g, '') || undefined },
           );
           sent += 1;
           await pushRepository.touch(sub.id, now);

@@ -123,13 +123,13 @@ export const config = Object.freeze({
     secure: env.SMTP_SECURE === 'true',
     user: env.SMTP_USER || '',
     password: env.SMTP_PASSWORD || '',
-    from: env.MAIL_FROM || 'TEMU <no-reply@temu.local>',
+    from: env.MAIL_FROM || 'VAKA <no-reply@vaka.local>',
   },
   // Web Push (notifications when the app is closed). Generate keys with `npm run vapid`.
   push: {
     publicKey: env.VAPID_PUBLIC_KEY || '',
     privateKey: env.VAPID_PRIVATE_KEY || '',
-    subject: env.VAPID_SUBJECT || 'mailto:admin@temu.local',
+    subject: env.VAPID_SUBJECT || 'mailto:admin@vaka.local',
     get enabled() {
       return Boolean(this.publicKey && this.privateKey);
     },
@@ -137,6 +137,8 @@ export const config = Object.freeze({
   // Voice/video calls. Media is peer to peer (WebRTC); these servers only help the two browsers find each other.
   calls: {
     ringTimeoutMs: int('CALL_RING_SECONDS', 35) * 1000,
+    // While a call rings someone with no open tab, the push is repeated this often, so the system sound plays again.
+    ringPushIntervalMs: int('CALL_RING_PUSH_SECONDS', 5) * 1000,
     // How long a call survives its tab's socket reconnecting (e.g. the 15-minute token refresh).
     reconnectGraceMs: int('CALL_RECONNECT_GRACE_SECONDS', 20) * 1000,
     stunUrls: list(env.STUN_URLS ?? 'stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302'),

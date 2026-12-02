@@ -10,3 +10,7 @@ load-tests/diag-*.txt
 load-tests/unit-results.txt
 load-tests/
 TEST_RESULTS.md
+
+# Local database dumps contain user data: never commit them.
+backups/
+*.sql.gz

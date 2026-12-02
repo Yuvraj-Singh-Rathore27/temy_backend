@@ -113,7 +113,9 @@ const e2eeExtras = {
   encrypted: encryptedPayload.optional(),
   encryptedLocation,
   forwardFrom: id.optional(),
+  // People picked from the @ list (and "@all" in groups). Plain and encrypted messages alike.
   mentions: z.array(id).max(256).default([]),
+  mentionAll: z.boolean().default(false),
 };
 
 /** A built-in sticker; it is the whole message (no text, files or location with it). */
@@ -172,7 +174,14 @@ const callSignalData = z.discriminatedUnion('type', [
 ]);
 
 export const schemas = {
-  register: z.object({ name, email, password }),
+  register: z.object({
+    name,
+    email,
+    password,
+    // Optional work details: anything goes for now, empty becomes null.
+    employeeId: optionalText(50, 'Employee ID').optional(),
+    department: optionalText(100, 'Department').optional(),
+  }),
   login: z.object({
     email,
     password: z.string({ error: 'Password is required' }).min(1, 'Password is required').max(200),

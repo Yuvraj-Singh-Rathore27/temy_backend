@@ -59,6 +59,16 @@ describe('creating a group', () => {
     assert.equal(group.inviteCode, null);
   });
 
+  test('members carry their employee ID and department (shown when a mention is clicked)', async () => {
+    await pool.query("UPDATE users SET employee_id = 'VKA456', department = 'IT' WHERE id = ?", [ann.user.id]);
+    const { conversation } = (await createGroup(owner, { name: 'Work fields', memberIds: [ann.user.id, ben.user.id] }).expect(201)).body;
+    const members = (await info(ben, conversation.id)).members;
+    const a = members.find((m) => m.id === ann.user.id);
+    assert.deepEqual({ employeeId: a.employeeId, department: a.department }, { employeeId: 'VKA456', department: 'IT' });
+    const b = members.find((m) => m.id === ben.user.id);
+    assert.deepEqual({ employeeId: b.employeeId, department: b.department }, { employeeId: null, department: null });
+  });
+
   test('only your contacts can be added, and the group needs members', async () => {
     await createGroup(owner, { name: 'X', memberIds: [stranger.user.id] }).expect(400);
     await createGroup(owner, { name: 'X', memberIds: [] }).expect(422);

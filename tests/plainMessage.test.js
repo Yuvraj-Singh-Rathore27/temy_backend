@@ -25,3 +25,10 @@ test('push summary uses the plain text and stays short', () => {
   assert.equal(messageSummary({ body: '' }), 'New message');
   assert.equal(messageSummary({ body: 'caption', attachments: [{ kind: 'image' }] }), '📷 Photo caption');
 });
+
+test('lists and quotes read cleanly in notifications', () => {
+  assert.equal(plainMessage('1. *Vishnu*\n2. Rahul'), '1. Vishnu\n2. Rahul');
+  assert.equal(plainMessage('- milk\n* eggs'), '• milk\n• eggs');
+  assert.equal(plainMessage('> please check\nok'), 'please check\nok');
+  assert.equal(plainMessage('a - b and 2.5 kg'), 'a - b and 2.5 kg');
+});

@@ -6,16 +6,22 @@ export function cleanText(value) {
   return String(value).replace(CONTROL_CHARS, '').replace(/\r\n?/g, '\n').trim();
 }
 
-// Chat formatting marks (same rules as the app's richText.js): ```code```, `code`, *bold*, _italic_, ~strike~.
+// Chat formatting marks (same rules as the app's richText.js): ```code```, `code`, *bold*, _italic_, ~strike~,
+// and at the start of a line "> " (quote) and "- " / "* " (bullets; "1. " lists read fine as they are).
 const FENCE = /```(?:[\w+#.-]{1,20}\n)?([\s\S]*?)```/g;
+const QUOTE_LINE = /^>\s?/gm;
+const BULLET_LINE = /^(\s{0,3})[-*•]\s+/gm;
+const LINE_MARKS = /(^|\n)(>|\s{0,3}[-*•]\s)/;
 const INLINE_CODE = /`([^`\n]+)`/g;
 const LINK = /(https?:\/\/\S+|\bwww\.\S+)/i;
 const EDGE = '[\\s\\p{P}\\p{S}]';
 const STYLE = new RegExp(`(^|${EDGE})([*_~])(?=\\S)([^\\n]*?\\S)\\2(?=$|${EDGE})`, 'gu');
 
 function stripStyles(text) {
-  // Links are left exactly as typed (an "_" in a URL is not italics).
+  // Quote marks go, bullets become "•". Links are left exactly as typed (an "_" in a URL is not italics).
   return text
+    .replace(QUOTE_LINE, '')
+    .replace(BULLET_LINE, '$1• ')
     .split(LINK)
     .map((part, i) => {
       if (i % 2 === 1) return part;
@@ -32,7 +38,7 @@ function stripStyles(text) {
 
 /** Message text without formatting marks, for notifications ("*Meeting* at `5`" → "Meeting at 5"). */
 export function plainMessage(body) {
-  if (!body || !/[`*_~]/.test(body)) return body ?? '';
+  if (!body || (!/[`*_~]/.test(body) && !LINE_MARKS.test(body))) return body ?? '';
   const parts = [];
   let last = 0;
   for (const match of body.matchAll(FENCE)) {

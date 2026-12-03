@@ -45,6 +45,9 @@ function toMember(row, viewerId) {
     email: self || canSeeEmail(row) ? row.email : null,
     about: blockedMe ? null : (row.about ?? null),
     avatarUrl: blockedMe ? null : avatarUrl(row.avatar_path),
+    // Employee ID and department are shown to everyone (as in search and contacts).
+    employeeId: row.employee_id ?? null,
+    department: row.department ?? null,
     role: row.role,
     isOnline: self || canSeePresence(row) ? presenceService.isOnline(row.id) : false,
   };
